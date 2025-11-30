@@ -243,28 +243,39 @@ const ReportsList = () => {
                 `}
                 onClick={() => navigate(`/reports/${report._id}`)}
               >
-                <div className="flex justify-between items-center mb-4">
-                  <span className="text-xl font-bold text-green-400">
+                {/* Header: ID and Threat Badge */}
+                <div className="flex justify-between items-center mb-2">
+                  <span className="text-sm font-mono text-green-600">
                     {report.Report_ID || report._id}
                   </span>
                   <span className={`
-                    px-3 py-1 rounded-full text-sm
-                    ${report.Threat_Level === 'High' ? 'bg-red-600' :
-                      report.Threat_Level === 'Medium' ? 'bg-yellow-600' : 'bg-green-600'}
-                    text-white
+                    px-3 py-1 rounded-full text-xs font-bold
+                    ${report.Threat_Level === 'High' ? 'bg-red-600 text-white' :
+                      report.Threat_Level === 'Medium' ? 'bg-yellow-600 text-black' : 'bg-green-600 text-white'}
                   `}>
                     {report.Threat_Level}
                   </span>
                 </div>
-                <h3 className="text-lg font-semibold text-green-300 mb-2">
+
+                {/* --- ADDED TITLE HERE --- */}
+                <h2 className="text-xl font-bold text-green-100 mb-1 truncate">
+                  {report.Title}
+                </h2>
+
+                {/* Incident Type (Sub-header) */}
+                <h3 className="text-sm font-semibold text-green-500 mb-3 uppercase tracking-wider">
                   {report.Incident_Type}
                 </h3>
-                <p className="text-green-500 mb-4 truncate">
+
+                {/* Description */}
+                <p className="text-green-400/80 mb-4 line-clamp-2 text-sm">
                   {report.Description}
                 </p>
-                <div className="flex justify-between items-center">
-                  <span className="text-green-600">{report.Location || 'N/A'}</span>
-                  <span className="text-green-600">
+
+                {/* Footer: Location and Date */}
+                <div className="flex justify-between items-center text-xs text-green-700 border-t border-green-900/50 pt-3">
+                  <span>{report.Location || 'N/A'}</span>
+                  <span>
                     {report.Date ? new Date(report.Date).toLocaleDateString() : ''}
                   </span>
                 </div>

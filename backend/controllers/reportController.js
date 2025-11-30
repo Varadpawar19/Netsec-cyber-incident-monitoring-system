@@ -87,7 +87,7 @@ exports.getReportById = async (req, res) => {
 
     const report = await Report.findById(req.params.id)
       .populate('Reporter', 'name email')
-      .populate('incidentRef');   // FIXED POPULATION
+      .populate('incidentRef'); 
 
     if (!report) {
       return res.status(404).json({ message: 'Report not found' });
@@ -158,8 +158,10 @@ exports.downloadReports = async (req, res) => {
       return res.status(404).json({ message: 'No reports available for download.' });
     }
 
+    // MAP DATA FOR EXPORT
     const formattedReports = reports.map(r => ({
       Report_ID: r.Report_ID,
+      Title: r.Title,          // Title added here
       Incident_Type: r.Incident_Type,
       Location: r.Location,
       Description: r.Description,
@@ -180,7 +182,6 @@ exports.downloadReports = async (req, res) => {
 };
 
 // GET ALL REPORTS WITH PAGINATION + SEARCH
-// controllers/reportController.js
 exports.getAllReports = async (req, res) => {
   try {
     const {

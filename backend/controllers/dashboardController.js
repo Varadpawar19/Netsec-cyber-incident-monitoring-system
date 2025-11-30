@@ -1,32 +1,49 @@
-// controllers/dashboardController.js - Additional KPIs
+// controllers/dashboardController.js - Updated with Type Filtering
 const Incident = require('../model/Incident');
 const mongoose = require('mongoose');
+
+// Helper to build the match query dynamically
+const buildMatchQuery = (range, type) => {
+  const end = new Date();
+  const start = new Date();
+  start.setDate(end.getDate() - range + 1);
+
+  const query = { start_date: { $gte: start, $lte: end } };
+  
+  // IF a type filter is selected, add it to the query
+  if (type) {
+    query.incident_type = type;
+  }
+  
+  return query;
+};
+
 // 1. Incident Resolution Metrics
 exports.resolutionMetrics = async (req, res) => {
   try {
     const range = Number(req.query.range) || 30;
-    const end = new Date();
-    const start = new Date(); start.setDate(end.getDate() - range + 1);
+    const type = req.query.type; // Get the filter
     
+    // Base query for the time range & type
+    const baseQuery = buildMatchQuery(range, type);
+
     const [totalIncidents, resolvedIncidents, avgResolutionTime] = await Promise.all([
-      Incident.countDocuments({ start_date: { $gte: start, $lte: end } }),
+      Incident.countDocuments(baseQuery),
       Incident.countDocuments({ 
-        start_date: { $gte: start, $lte: end },
+        ...baseQuery,
         status: { $in: ['Resolved', 'Closed'] }
       }),
       Incident.aggregate([
         { 
           $match: { 
-            start_date: { $gte: start, $lte: end },
+            ...baseQuery,
             end_date: { $exists: true, $ne: null },
             status: { $in: ['Resolved', 'Closed'] }
           } 
         },
         {
           $project: {
-            resolutionTime: {
-              $subtract: ['$end_date', '$start_date']
-            }
+            resolutionTime: { $subtract: ['$end_date', '$start_date'] }
           }
         },
         {
@@ -61,11 +78,11 @@ exports.resolutionMetrics = async (req, res) => {
 exports.categoryDistribution = async (req, res) => {
   try {
     const range = Number(req.query.range) || 30;
-    const end = new Date();
-    const start = new Date(); start.setDate(end.getDate() - range + 1);
+    const type = req.query.type;
+    const matchQuery = buildMatchQuery(range, type);
 
     const distribution = await Incident.aggregate([
-      { $match: { start_date: { $gte: start, $lte: end } } },
+      { $match: matchQuery },
       {
         $group: {
           _id: {
@@ -89,15 +106,15 @@ exports.categoryDistribution = async (req, res) => {
   }
 };
 
-// 3. Incident Velocity (new incidents per day/week)
+// 3. Incident Velocity
 exports.velocity = async (req, res) => {
   try {
     const range = Number(req.query.range) || 30;
-    const end = new Date();
-    const start = new Date(); start.setDate(end.getDate() - range + 1);
+    const type = req.query.type;
+    const matchQuery = buildMatchQuery(range, type);
 
     const velocity = await Incident.aggregate([
-      { $match: { start_date: { $gte: start, $lte: end } } },
+      { $match: matchQuery },
       {
         $group: {
           _id: { $dateToString: { format: "%Y-%m-%d", date: "$start_date" } },
@@ -125,7 +142,16 @@ exports.velocity = async (req, res) => {
 // 4. Active vs Resolved Breakdown
 exports.statusBreakdown = async (req, res) => {
   try {
+    // Note: Status usually doesn't have a time range limit in some dashboards, 
+    // but usually it's better to limit it to active/recent data or the selected range.
+    // We will use the selected range here for consistency.
+    const range = Number(req.query.range) || 30; 
+    const type = req.query.type;
+    // We can allow "All time" if range is removed, but sticking to range is safer for performance
+    const matchQuery = buildMatchQuery(range, type);
+
     const breakdown = await Incident.aggregate([
+      { $match: matchQuery },
       {
         $group: {
           _id: '$status',
@@ -154,11 +180,11 @@ exports.statusBreakdown = async (req, res) => {
 exports.typetrends = async (req, res) => {
   try {
     const range = Number(req.query.range) || 90;
-    const end = new Date();
-    const start = new Date(); start.setDate(end.getDate() - range + 1);
+    const type = req.query.type;
+    const matchQuery = buildMatchQuery(range, type);
 
     const trends = await Incident.aggregate([
-      { $match: { start_date: { $gte: start, $lte: end } } },
+      { $match: matchQuery },
       {
         $group: {
           _id: {
@@ -181,16 +207,16 @@ exports.typetrends = async (req, res) => {
   }
 };
 
-// 6. Top Targeted Organizations
+// 6. Top Targets
 exports.topTargets = async (req, res) => {
   try {
     const range = Number(req.query.range) || 30;
     const limit = Number(req.query.limit) || 10;
-    const end = new Date();
-    const start = new Date(); start.setDate(end.getDate() - range + 1);
+    const type = req.query.type;
+    const matchQuery = buildMatchQuery(range, type);
 
     const targets = await Incident.aggregate([
-      { $match: { start_date: { $gte: start, $lte: end } } },
+      { $match: matchQuery },
       {
         $group: {
           _id: '$receiver_name',
@@ -214,17 +240,17 @@ exports.topTargets = async (req, res) => {
   }
 };
 
-// 7. Incident Duration Analysis
+// 7. Duration Analysis
 exports.durationAnalysis = async (req, res) => {
   try {
     const range = Number(req.query.range) || 90;
-    const end = new Date();
-    const start = new Date(); start.setDate(end.getDate() - range + 1);
+    const type = req.query.type;
+    const baseQuery = buildMatchQuery(range, type);
 
     const analysis = await Incident.aggregate([
       { 
         $match: { 
-          start_date: { $gte: start, $lte: end },
+          ...baseQuery,
           end_date: { $exists: true, $ne: null }
         } 
       },
@@ -263,15 +289,15 @@ exports.durationAnalysis = async (req, res) => {
   }
 };
 
-// 8. Geographic Heatmap Data
+// 8. Geographic Heatmap
 exports.geographicHeatmap = async (req, res) => {
   try {
     const range = Number(req.query.range) || 30;
-    const end = new Date();
-    const start = new Date(); start.setDate(end.getDate() - range + 1);
+    const type = req.query.type;
+    const matchQuery = buildMatchQuery(range, type);
 
     const heatmap = await Incident.aggregate([
-      { $match: { start_date: { $gte: start, $lte: end } } },
+      { $match: matchQuery },
       {
         $group: {
           _id: '$receiver_country',
@@ -298,12 +324,18 @@ exports.geographicHeatmap = async (req, res) => {
 exports.momGrowth = async (req, res) => {
   try {
     const months = Number(req.query.months) || 6;
+    const type = req.query.type;
+    
+    // Manually build query here since logic is slightly different (months vs range)
     const end = new Date();
     const start = new Date();
     start.setMonth(end.getMonth() - months);
+    
+    const query = { start_date: { $gte: start, $lte: end } };
+    if (type) query.incident_type = type;
 
     const growth = await Incident.aggregate([
-      { $match: { start_date: { $gte: start, $lte: end } } },
+      { $match: query },
       {
         $group: {
           _id: { $dateToString: { format: "%Y-%m", date: "$start_date" } },
@@ -316,7 +348,7 @@ exports.momGrowth = async (req, res) => {
     const withGrowth = growth.map((g, i) => {
       if (i === 0) return { month: g._id, count: g.count, growth: null };
       const prevCount = growth[i - 1].count;
-      const growthPct = ((g.count - prevCount) / prevCount * 100).toFixed(2);
+      const growthPct = prevCount > 0 ? ((g.count - prevCount) / prevCount * 100).toFixed(2) : 100;
       return { month: g._id, count: g.count, growth: `${growthPct}%` };
     });
 
@@ -326,24 +358,32 @@ exports.momGrowth = async (req, res) => {
   }
 };
 
-// 10. Recent Activity Summary
+// 10. Recent Activity
 exports.recentActivity = async (req, res) => {
   try {
     const hours = Number(req.query.hours) || 24;
+    const type = req.query.type;
     const cutoff = new Date();
     cutoff.setHours(cutoff.getHours() - hours);
 
+    // Queries need to respect the filter
+    const baseQuery = { added_to_DB: { $gte: cutoff } };
+    if (type) baseQuery.incident_type = type;
+
+    const updatedQuery = { updated_at: { $gte: cutoff } };
+    if (type) updatedQuery.incident_type = type;
+
+    const resolvedQuery = { end_date: { $gte: cutoff }, status: { $in: ['Resolved', 'Closed'] } };
+    if (type) resolvedQuery.incident_type = type;
+
     const [newIncidents, updatedIncidents, resolvedIncidents] = await Promise.all([
-      Incident.countDocuments({ added_to_DB: { $gte: cutoff } }),
-      Incident.countDocuments({ updated_at: { $gte: cutoff } }),
-      Incident.countDocuments({ 
-        end_date: { $gte: cutoff },
-        status: { $in: ['Resolved', 'Closed'] }
-      })
+      Incident.countDocuments(baseQuery),
+      Incident.countDocuments(updatedQuery),
+      Incident.countDocuments(resolvedQuery)
     ]);
 
     const recentTypes = await Incident.aggregate([
-      { $match: { added_to_DB: { $gte: cutoff } } },
+      { $match: baseQuery },
       { $group: { _id: '$incident_type', count: { $sum: 1 } } },
       { $sort: { count: -1 } },
       { $limit: 5 }
@@ -356,6 +396,63 @@ exports.recentActivity = async (req, res) => {
       resolvedIncidents,
       topNewTypes: recentTypes.map(t => ({ type: t._id, count: t.count }))
     });
+  } catch (err) {
+    return res.status(500).json({ message: err.message });
+  }
+};
+
+// 11. Attacks by Sector
+// 11. Attacks by Sector & Type (Updated with Sector Filter)
+exports.sectorAttacks = async (req, res) => {
+  try {
+    const range = Number(req.query.range) || 30;
+    const type = req.query.type; // Global Attack Type Filter
+    const sector = req.query.sector; // NEW: Specific Sector Filter
+
+    // Build base query
+    const matchQuery = buildMatchQuery(range, type);
+    
+    // Ensure sector exists
+    matchQuery.receiver_category_subcode = { $exists: true, $ne: null };
+
+    // NEW: Apply specific sector filter if provided
+    if (sector && sector !== "All") {
+      matchQuery.receiver_category_subcode = sector;
+    }
+
+    const sectorData = await Incident.aggregate([
+      { $match: matchQuery },
+      {
+        $group: {
+          _id: {
+            sector: '$receiver_category_subcode',
+            type: '$incident_type'
+          },
+          count: { $sum: 1 }
+        }
+      },
+      {
+        $group: {
+          _id: '$_id.sector',
+          totalAttacks: { $sum: '$count' },
+          breakdown: {
+            $push: {
+              type: '$_id.type',
+              count: '$count'
+            }
+          }
+        }
+      },
+      { $sort: { totalAttacks: -1 } }
+    ]);
+
+    const formatted = sectorData.map(s => ({
+      sector: s._id || 'Unknown',
+      totalAttacks: s.totalAttacks,
+      breakdown: s.breakdown.sort((a, b) => b.count - a.count)
+    }));
+
+    return res.json(formatted);
   } catch (err) {
     return res.status(500).json({ message: err.message });
   }
